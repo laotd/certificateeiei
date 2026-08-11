@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AR Spot Difference Game - เกม AR จับผิดภาพการ์ตูนด้วยมือ</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Sarabun & Mali -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- MediaPipe Hands & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <!-- Tone.js Sound Synthesizer -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        * {
+            font-family: 'Mali', 'Sarabun', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            position: fixed;
+            inset: 0;
+            background-color: #0b132b;
+        }
+
+        /* Hidden webcam feed element */
+        #webcam {
+            display: none;
+        }
+
+        /* Fullscreen responsive canvas overlay */
+        #ar-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100dvh;
+            z-index: 1;
+            display: block;
+        }
+
+        /* Glassmorphic UI Containers */
+        .glass-card {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 3px solid rgba(255, 255, 255, 0.2);
+            border-radius: 28px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .btn-glow {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 8px 25px rgba(245, 158, 11, 0.4);
+        }
+
+        .btn-glow:active {
+            transform: scale(0.95);
+        }
+
+        /* Dynamic floating particles */
+        .confetti-item {
+            position: absolute;
+            font-size: 2.2rem;
+            pointer-events: none;
+            z-index: 100;
+            animation: floatUp 3s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+        }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0) rotate(0deg) scale(0.8); opacity: 1; }
+            100% { transform: translateY(-100vh) rotate(360deg) scale(1.2); opacity: 0; }
+        }
+
+        /* Pulse aura effect for difference indicators */
+        @keyframes pulseAura {
+            0% { transform: scale(0.9); opacity: 0.7; }
+            50% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(0.9); opacity: 0.7; }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center relative w-full h-full overflow-hidden">
+
+    <!-- Webcam Feed Element -->
+    <video id="webcam" playsinline></video>
+    
+    <!-- AR & Canvas Drawing Layer -->
+    <canvas id="ar-canvas"></canvas>
+
+    <!-- Main UI Overlay Container -->
+    <div id="ui-layer" class="relative z-20 w-full h-full flex flex-col justify-between p-3 sm:p-5 pointer-events-none">
+        
+        <!-- TOP HUD BAR -->
+        <div id="top-bar" class="w-full flex justify-between items-center gap-2 max-w-5xl mx-auto pointer-events-auto opacity-0 transition-opacity duration-300">
+            <!-- Hearts / Lives -->
+            <div class="glass-card px-3 py-1.5 flex items-center gap-1.5 border-rose-400/50">
+                <span class="text-xl sm:text-2xl animate-pulse">❤️</span>
+                <span class="text-xl sm:text-2xl animate-pulse">❤️</span>
+                <span class="text-xl sm:text-2xl animate-pulse">❤️</span>
+            </div>
+
+            <!-- Stage Progress Indicator Dots -->
+            <div class="glass-card px-4 py-2 flex flex-col items-center border-amber-400/50">
+                <div id="ui-stage-title" class="text-[11px] sm:text-xs text-amber-300 font-bold leading-none mb-1">ด่านที่ 1: เมืองหิมะหรรษา ❄️</div>
+                <div id="progress-dots" class="flex gap-1.5 items-center">
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800"></div>
+                    <div class="w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800"></div>
+                </div>
+            </div>
+
+            <!-- Score Counter -->
+            <div class="glass-card px-4 py-2 flex items-center gap-2 border-emerald-400/50">
+                <span class="text-2xl sm:text-3xl">⭐</span>
+                <div>
+                    <div class="text-[10px] sm:text-xs text-emerald-300 font-bold uppercase leading-none">คะแนน</div>
+                    <div id="ui-score" class="text-xl sm:text-2xl font-black text-emerald-400 leading-none mt-1">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Action Bar (Hint Button) -->
+        <div id="bottom-bar" class="w-full flex justify-between items-end max-w-5xl mx-auto pointer-events-auto opacity-0 transition-opacity duration-300 pb-2">
+            <button id="btn-hint" class="glass-card px-4 py-2.5 flex items-center gap-2 border-purple-400/60 bg-purple-900/40 hover:bg-purple-800/60 transition active:scale-95 text-amber-300 font-bold text-sm sm:text-base">
+                <span class="text-2xl">💡</span>
+                <span>คำใบ้ (HINT)</span>
+            </button>
+            <div class="text-xs text-slate-300 bg-slate-900/80 px-3 py-1.5 rounded-full border border-slate-700">
+                👆 ชี้ค้าง 1 วินาที เพื่อเลือกจุดจับผิด
+            </div>
+        </div>
+
+        <!-- SCREEN 1: LOADING SCREEN -->
+        <div id="screen-loading" class="absolute inset-0 flex items-center justify-center p-4 pointer-events-auto z-30 bg-slate-950/90 backdrop-blur-md">
+            <div class="glass-card p-6 sm:p-8 max-w-md w-full flex flex-col items-center text-center gap-4 border-amber-400/40">
+                <div class="text-6xl animate-bounce">🖐️</div>
+                <h1 class="text-2xl sm:text-3xl font-black text-amber-300">กำลังเปิดระบบ AR MediaPipe</h1>
+                <p class="text-slate-200 text-xs sm:text-sm">โปรดอนุญาตให้ใช้งานกล้องเว็บแคม เพื่อใช้นิ้วมือชี้จับผิดภาพการ์ตูน!</p>
+                <div class="w-12 h-12 border-4 border-amber-400 border-t-transparent rounded-full animate-spin my-2"></div>
+                <p id="loading-status" class="text-xs text-amber-200 font-semibold">กำลังโหลด AI ตรวจจับข้อต่อนิ้วมือ...</p>
+            </div>
+        </div>
+
+        <!-- SCREEN 2: START SCREEN -->
+        <div id="screen-start" class="hidden absolute inset-0 flex items-center justify-center p-4 pointer-events-auto z-30 bg-slate-950/80 backdrop-blur-sm">
+            <div class="glass-card p-6 sm:p-8 max-w-lg w-full flex flex-col items-center text-center gap-5 border-amber-400/40">
+                <span class="bg-amber-400/20 text-amber-300 text-xs font-bold px-3 py-1 rounded-full border border-amber-400/40">AR Hand Motion Game 🎨</span>
+                <h1 class="text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-pink-400 to-cyan-300">
+                    AR จับผิดภาพการ์ตูน 🔍
+                </h1>
+                
+                <div class="bg-slate-900/80 rounded-2xl p-4 border border-slate-700/80 text-left w-full text-xs sm:text-sm text-slate-200 space-y-2">
+                    <p class="font-bold text-amber-300 flex items-center gap-2 text-base">
+                        <span>💡</span> วิธีเล่นง่ายๆ ด้วยนิ้วมือ:
+                    </p>
+                    <p>1. 👆 **ใช้นิ้วชี้** ชี้เล็งไปที่ภาพการ์ตูนฝั่งขวาตรงจุดที่ไม่เหมือนฝั่งซ้าย</p>
+                    <p>2. ⏳ **ชี้ค้างไว้ 1 วินาที** (วงแหวนหมุนเต็ม) เพื่อยืนยันการจับผิดภาพจุดนั้น</p>
+                    <p>3. ⭐ จับผิดภาพให้ครบ **5 จุด** เพื่อผ่านเข้าสู่ด่านถัดไป!</p>
+                    <p>4. 🖱️ *(สามารถใช้นิ้วสัมผัสหน้าจอหรือเมาส์คลิกแทนได้ตลอดเวลา)*</p>
+                </div>
+
+                <button id="btn-start" class="btn-glow bg-gradient-to-r from-amber-400 via-pink-500 to-purple-600 text-white border-2 border-white/60 text-xl font-black py-4 px-8 rounded-2xl w-full cursor-pointer hover:brightness-110">
+                    🚀 เริ่มสนุกกันเลย!
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN 3: LEVEL WIN / ALL CLEAR SCREEN -->
+        <div id="screen-result" class="hidden absolute inset-0 flex items-center justify-center p-4 pointer-events-auto z-30 bg-slate-950/90 backdrop-blur-md">
+            <div class="glass-card p-6 sm:p-8 max-w-md w-full flex flex-col items-center text-center gap-5 border-emerald-400/40">
+                <div id="result-emoji" class="text-7xl animate-bounce">🏆</div>
+                <h2 id="result-title" class="text-3xl font-black text-amber-300">เก่งมากๆ เลย!</h2>
+                
+                <div id="result-stars" class="flex gap-2 text-4xl">
+                    <span>⭐</span><span>⭐</span><span>⭐</span>
+                </div>
+
+                <div class="bg-slate-900/80 rounded-2xl p-4 w-full border border-slate-700/80">
+                    <p class="text-slate-400 text-xs uppercase font-bold">คะแนนรวมทั้งหมดของคุณ</p>
+                    <p id="result-score-text" class="text-4xl font-black text-amber-400 mt-1">0 คะแนน</p>
+                </div>
+
+                <button id="btn-restart" class="btn-glow bg-gradient-to-r from-emerald-400 to-teal-600 text-white border-2 border-white/60 text-xl font-black py-3.5 px-8 rounded-2xl w-full cursor-pointer hover:brightness-110">
+                    🔄 เล่นใหม่อีกครั้ง
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const TOTAL_STAGES = 3;
+        let currentStageIndex = 0;
+        let currentScore = 0;
+        let foundDiffs = []; // Indices of found differences in current stage
+        let isGameRunning = false;
+
+        let handLandmarks = null;
+        let hoverTarget = null; // Index of difference being hovered
+        let hoverProgress = 0;  // 0.0 to 1.0
+        const HOVER_DURATION = 1000; // 1 second to trigger hover selection
+        let hoverStartTime = 0;
+
+        let particles = [];
+        let floatTexts = [];
+        let snowParticles = []; // Ambient falling snow particles
+        let cameraTransform = { drawW: 0, drawH: 0, offsetX: 0, offsetY: 0 };
+
+        let audioInitialized = false;
+        let polySynth = null;
+        let synth = null;
+
+        /* DOM Elements */
+        let canvas, ctx, videoElement, screenLoading, screenStart, screenResult, topBar;
+
+        function initAudio() {
+            if (audioInitialized) return;
+            try {
+                Tone.start();
+                polySynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                polySynth.volume.value = -6;
+                synth = new Tone.Synth().toDestination();
+                synth.volume.value = -6;
+                audioInitialized = true;
+            } catch(e) {}
+        }
+
+        /* Presets for 3 Cute Procedurally Rendered Cartoon Stages */
+        const CARTOON_STAGES = [
+            {
+                title: "❄️ ด่านที่ 1: เมืองหิมะและสโนว์แมน",
+                diffs: [
+                    { id: 0, rx: 0.38, ry: 0.58, radius: 0.08, name: "จมูกแครอทสโนว์แมนยาวขึ้น" },
+                    { id: 1, rx: 0.76, ry: 0.32, radius: 0.08, name: "สีหมวกไหมพรมของเด็กฝั่งขวา" },
+                    { id: 2, rx: 0.86, ry: 0.44, radius: 0.08, name: "ไฟหน้าต่างบ้านสว่างขึ้น" },
+                    { id: 3, rx: 0.20, ry: 0.52, radius: 0.08, name: "ถุงมือเด็กสีเปลี่ยนไป" },
+                    { id: 4, rx: 0.67, ry: 0.31, radius: 0.08, name: "โคมไฟถนนเรืองแสง" }
+                ]
+            },
+            {
+                title: "🌳 ด่านที่ 2: สวนสัตว์ป่าการ์ตูนหรรษา",
+                diffs: [
+                    { id: 0, rx: 0.15, ry: 0.18, radius: 0.08, name: "แว่นตากันแดดดวงอาทิตย์" },
+                    { id: 1, rx: 0.82, ry: 0.32, radius: 0.08, name: "แอปเปิ้ลทองคำบนต้นไม้" },
+                    { id: 2, rx: 0.50, ry: 0.18, radius: 0.08, name: "ผีเสื้อบินแทนที่นก" },
+                    { id: 3, rx: 0.22, ry: 0.82, radius: 0.08, name: "ดอกไม้กลีบสีม่วง" },
+                    { id: 4, rx: 0.68, ry: 0.72, radius: 0.09, name: "หมวกปาร์ตี้ของน้องหมา" }
+                ]
+            },
+            {
+                title: "🚀 ด่านที่ 3: ผจญภัยท่องอวกาศแฟนตาซี",
+                diffs: [
+                    { id: 0, rx: 0.50, ry: 0.45, radius: 0.09, name: "มนุษย์ต่างดาว 3 ตา" },
+                    { id: 1, rx: 0.82, ry: 0.25, radius: 0.10, name: "วงแหวนดาวเคราะห์ยักษ์" },
+                    { id: 2, rx: 0.22, ry: 0.52, radius: 0.09, name: "ยานอวกาศมีแสงพลาสม่า" },
+                    { id: 3, rx: 0.72, ry: 0.82, radius: 0.08, name: "ธงรูปดาวบนดวงจันทร์" },
+                    { id: 4, rx: 0.38, ry: 0.18, radius: 0.08, name: "ดาวตกหางยาว" }
+                ]
+            }
+        ];
+
+        /* Init Ambient Snow Particles */
+        for (let i = 0; i < 40; i++) {
+            snowParticles.push({
+                x: Math.random(),
+                y: Math.random(),
+                r: 1.5 + Math.random() * 3,
+                speed: 0.001 + Math.random() * 0.002,
+                swing: Math.random() * Math.PI * 2
+            });
+        }
+
+        function startGame() {
+            currentScore = 0;
+            currentStageIndex = 0;
+            loadStage(currentStageIndex);
+
+            isGameRunning = true;
+            screenStart.classList.add('hidden');
+            screenResult.classList.add('hidden');
+            topBar.classList.remove('opacity-0');
+            document.getElementById('bottom-bar').classList.remove('opacity-0');
+        }
+
+        function loadStage(index) {
+            currentStageIndex = index;
+            foundDiffs = [];
+            hoverTarget = null;
+            hoverProgress = 0;
+
+            document.getElementById('ui-score').innerText = currentScore;
+            document.getElementById('ui-stage-title').innerText = CARTOON_STAGES[currentStageIndex].title;
+            updateProgressDots();
+        }
+
+        function updateProgressDots() {
+            const container = document.getElementById('progress-dots');
+            const total = CARTOON_STAGES[currentStageIndex].diffs.length;
+            container.innerHTML = '';
+
+            for (let i = 0; i < total; i++) {
+                const dot = document.createElement('div');
+                if (foundDiffs.includes(i)) {
+                    dot.className = 'w-4 h-4 rounded-full bg-emerald-400 border-2 border-emerald-200 flex items-center justify-center text-[10px] text-slate-900 font-black shadow-md shadow-emerald-400/50 animate-bounce';
+                    dot.innerText = '✓';
+                } else {
+                    dot.className = 'w-3.5 h-3.5 rounded-full border-2 border-slate-400 bg-slate-800/80';
+                }
+                container.appendChild(dot);
+            }
+        }
+
+        function drawCartoonScene(ctx, panel, stageIndex, isModifiedPanel) {
+            ctx.save();
+            ctx.translate(panel.x, panel.y);
+
+            // Panel Glass Border & Background
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+            ctx.strokeStyle = isModifiedPanel ? '#f59e0b' : '#38bdf8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(0, 0, panel.w, panel.h, 24);
+            ctx.fill();
+            ctx.stroke();
+
+            // Clip drawing inside rounded panel
+            ctx.clip();
+
+            const w = panel.w;
+            const h = panel.h;
+            const diffsFound = foundDiffs;
+
+            if (stageIndex === 0) {
+                // STAGE 1: Cute Winter Snow Town (Matching Reference Image Style)
+                
+                // Twilight/Sunset Sky Gradient
+                const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.7);
+                skyGrad.addColorStop(0, '#312e81');  // Deep indigo
+                skyGrad.addColorStop(0.4, '#6366f1'); // Soft purple
+                skyGrad.addColorStop(0.8, '#f43f5e'); // Sunset pink
+                skyGrad.addColorStop(1, '#fde047');   // Warm horizon
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // Background Town Buildings
+                ctx.fillStyle = '#1e1b4b';
+                ctx.fillRect(w * 0.05, h * 0.28, w * 0.18, h * 0.40); // Church spire
+                ctx.beginPath();
+                ctx.moveTo(w * 0.03, h * 0.28);
+                ctx.lineTo(w * 0.14, h * 0.12);
+                ctx.lineTo(w * 0.25, h * 0.28);
+                ctx.fill();
+
+                // Cozy Brown Town Houses
+                ctx.fillStyle = '#7c2d12';
+                ctx.fillRect(w * 0.70, h * 0.18, w * 0.26, h * 0.55); // Right house
+                ctx.fillStyle = '#451a03';
+                ctx.fillRect(w * 0.74, h * 0.28, w * 0.20, h * 0.45);
+
+                // House Windows
+                ctx.fillStyle = '#fef08a'; // Glowing Yellow
+                ctx.fillRect(w * 0.77, h * 0.22, w * 0.06, h * 0.08); // Top window
+                
+                if (isModifiedPanel && (!diffsFound.includes(2))) {
+                    // Diff 2: Right window turned ON brightly
+                    ctx.fillStyle = '#fef08a';
+                    ctx.shadowColor = '#fde047';
+                    ctx.shadowBlur = 12;
+                    ctx.fillRect(w * 0.86, h * 0.38, w * 0.08, h * 0.10);
+                    ctx.shadowBlur = 0;
+                } else {
+                    ctx.fillStyle = '#292524'; // Dark window
+                    ctx.fillRect(w * 0.86, h * 0.38, w * 0.08, h * 0.10);
+                }
+
+                // Snow Roofs
+                ctx.fillStyle = '#f1f5f9';
+                ctx.beginPath();
+                ctx.roundRect(w * 0.68, h * 0.16, w * 0.30, h * 0.04, 8);
+                ctx.fill();
+
+                // Street Lamp Post
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(w * 0.66, h * 0.28, w * 0.02, h * 0.40);
+                
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    // Diff 4: Street lamp glowing bright orange
+                    ctx.fillStyle = '#fb923c';
+                    ctx.shadowColor = '#f97316';
+                    ctx.shadowBlur = 15;
+                    ctx.beginPath();
+                    ctx.arc(w * 0.67, h * 0.28, w * 0.035, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                } else {
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath();
+                    ctx.arc(w * 0.67, h * 0.28, w * 0.025, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Layered Snow Ground Drifts
+                const snowGrad = ctx.createLinearGradient(0, h * 0.55, 0, h);
+                snowGrad.addColorStop(0, '#e2e8f0');
+                snowGrad.addColorStop(1, '#cbd5e1');
+                ctx.fillStyle = snowGrad;
+                ctx.beginPath();
+                ctx.ellipse(w * 0.5, h * 0.82, w * 0.6, h * 0.28, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // CUTE SNOWMAN
+                // Base & Middle & Head Balls
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = '#94a3b8';
+                ctx.shadowBlur = 6;
+                ctx.beginPath();
+                ctx.arc(w * 0.36, h * 0.68, w * 0.10, 0, Math.PI * 2); // Base
+                ctx.arc(w * 0.36, h * 0.54, w * 0.075, 0, Math.PI * 2); // Middle
+                ctx.arc(w * 0.36, h * 0.43, w * 0.055, 0, Math.PI * 2); // Head
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                // Snowman Eyes & Smile
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.arc(w * 0.34, h * 0.42, 2.5, 0, Math.PI * 2);
+                ctx.arc(w * 0.38, h * 0.42, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Snowman Nose (Carrot)
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    // Diff 0: Extra Long Carrot Nose
+                    ctx.fillStyle = '#f97316';
+                    ctx.beginPath();
+                    ctx.moveTo(w * 0.36, h * 0.43);
+                    ctx.lineTo(w * 0.48, h * 0.45); // Extended
+                    ctx.lineTo(w * 0.36, h * 0.46);
+                    ctx.closePath();
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = '#f97316';
+                    ctx.beginPath();
+                    ctx.moveTo(w * 0.36, h * 0.43);
+                    ctx.lineTo(w * 0.41, h * 0.44); // Normal
+                    ctx.lineTo(w * 0.36, h * 0.45);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // Snowman Buttons
+                ctx.fillStyle = '#334155';
+                ctx.beginPath();
+                ctx.arc(w * 0.36, h * 0.52, 3, 0, Math.PI * 2);
+                ctx.arc(w * 0.36, h * 0.55, 3, 0, Math.PI * 2);
+                ctx.arc(w * 0.36, h * 0.58, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // CUTE CARTOON KIDS
+                // Left Kid (Building Snowman)
+                ctx.fillStyle = '#dc2626'; // Red Coat
+                ctx.beginPath();
+                ctx.roundRect(w * 0.16, h * 0.48, w * 0.10, h * 0.22, 12);
+                ctx.fill();
+                
+                // Head & Beanie
+                ctx.fillStyle = '#fde047'; // Face
+                ctx.beginPath();
+                ctx.arc(w * 0.21, h * 0.44, w * 0.04, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#a855f7'; // Purple Beanie
+                ctx.beginPath();
+                ctx.arc(w * 0.21, h * 0.42, w * 0.042, Math.PI, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    // Diff 3: Cyan Mittens
+                    ctx.fillStyle = '#06b6d4';
+                } else {
+                    ctx.fillStyle = '#10b981'; // Green Mittens
+                }
+                ctx.beginPath();
+                ctx.arc(w * 0.27, h * 0.52, 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Right Kid
+                ctx.fillStyle = '#4c1d95'; // Purple Coat
+                ctx.beginPath();
+                ctx.roundRect(w * 0.50, h * 0.48, w * 0.10, h * 0.22, 12);
+                ctx.fill();
+
+                ctx.fillStyle = '#fde047'; // Face
+                ctx.beginPath();
+                ctx.arc(w * 0.55, h * 0.44, w * 0.04, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Red Beanie Hat
+                    ctx.fillStyle = '#ef4444';
+                } else {
+                    ctx.fillStyle = '#22c55e'; // Green Beanie Hat
+                }
+                ctx.beginPath();
+                ctx.arc(w * 0.55, h * 0.42, w * 0.042, Math.PI, Math.PI * 2);
+                ctx.fill();
+
+                // Falling Snow Overlay Animation Inside Canvas Scene
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                snowParticles.forEach(sp => {
+                    const sx = (sp.x * w + Math.sin(sp.swing) * 10) % w;
+                    const sy = (sp.y * h) % h;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, sp.r, 0, Math.PI * 2);
+                    ctx.fill();
+                    sp.y += sp.speed;
+                    sp.swing += 0.02;
+                });
+
+            } else if (stageIndex === 1) {
+                // STAGE 2: Cute Forest Park
+                const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+                skyGrad.addColorStop(0, '#38bdf8');
+                skyGrad.addColorStop(1, '#bae6fd');
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // Sun
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath();
+                ctx.arc(w * 0.15, h * 0.18, Math.min(w, h) * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    // Diff 0: Sun Sunglasses
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillRect(w * 0.10, h * 0.16, w * 0.10, h * 0.04);
+                }
+
+                // Hills & Grass
+                ctx.fillStyle = '#22c55e';
+                ctx.beginPath();
+                ctx.arc(w * 0.3, h * 1.1, w * 0.5, 0, Math.PI * 2);
+                ctx.arc(w * 0.8, h * 1.2, w * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tree
+                ctx.fillStyle = '#78350f';
+                ctx.fillRect(w * 0.78, h * 0.45, w * 0.08, h * 0.45);
+                ctx.fillStyle = '#15803d';
+                ctx.beginPath();
+                ctx.arc(w * 0.82, h * 0.38, Math.min(w, h) * 0.18, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Golden Star Apple on Tree
+                    ctx.fillStyle = '#facc15';
+                    ctx.font = `${Math.min(w, h) * 0.1}px Sarabun`;
+                    ctx.fillText('⭐', w * 0.80, h * 0.35);
+                } else {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.font = `${Math.min(w, h) * 0.1}px Sarabun`;
+                    ctx.fillText('🍎', w * 0.80, h * 0.35);
+                }
+
+                // Bird / Butterfly
+                if (isModifiedPanel && (!diffsFound.includes(2))) {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('🦋', w * 0.48, h * 0.22);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('🐦', w * 0.48, h * 0.22);
+                }
+
+                // Flower
+                ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    ctx.fillText('🪻', w * 0.20, h * 0.85);
+                } else {
+                    ctx.fillText('🌸', w * 0.20, h * 0.85);
+                }
+
+                // Dog / Animal
+                ctx.font = `${Math.min(w, h) * 0.16}px Sarabun`;
+                ctx.fillText('🐶', w * 0.62, h * 0.80);
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    ctx.fillText('🥳', w * 0.62, h * 0.80);
+                }
+
+            } else {
+                // STAGE 3: Fantasy Space Odyssey
+                ctx.fillStyle = '#090d16';
+                ctx.fillRect(0, 0, w, h);
+
+                // Planet
+                ctx.fillStyle = '#ec4899';
+                ctx.beginPath();
+                ctx.arc(w * 0.82, h * 0.25, Math.min(w, h) * 0.12, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Planet Ring
+                    ctx.strokeStyle = '#facc15';
+                    ctx.lineWidth = 6;
+                    ctx.beginPath();
+                    ctx.ellipse(w * 0.82, h * 0.25, w * 0.18, h * 0.05, -0.3, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // Alien
+                ctx.font = `${Math.min(w, h) * 0.18}px Sarabun`;
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    ctx.fillText('👾', w * 0.45, h * 0.50);
+                } else {
+                    ctx.fillText('👽', w * 0.45, h * 0.50);
+                }
+
+                // Rocket Flame
+                ctx.font = `${Math.min(w, h) * 0.16}px Sarabun`;
+                ctx.fillText('🚀', w * 0.18, h * 0.48);
+                if (isModifiedPanel && (!diffsFound.includes(2))) {
+                    ctx.fillText('💥', w * 0.10, h * 0.56);
+                }
+
+                // Astronaut Flag
+                ctx.font = `${Math.min(w, h) * 0.15}px Sarabun`;
+                ctx.fillText('👨‍🚀', w * 0.68, h * 0.85);
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    ctx.fillText('🚩', w * 0.78, h * 0.82);
+                } else {
+                    ctx.fillText('🇹🇭', w * 0.78, h * 0.82);
+                }
+
+                // Shooting Star
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('☄️', w * 0.35, h * 0.20);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('✨', w * 0.35, h * 0.20);
+                }
+            }
+
+            // Panel Titles Header Badge
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.fillRect(8, 8, isModifiedPanel ? 210 : 130, 28);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 13px Mali, Sarabun';
+            ctx.textAlign = 'left';
+            ctx.fillText(isModifiedPanel ? '🔍 ภาพสังเกต (จับผิดภาพที่นี่)' : '🖼️ ภาพต้นฉบับ', 16, 27);
+
+            // Draw Found Difference Highlight Rings on Panel B
+            if (isModifiedPanel) {
+                const stage = CARTOON_STAGES[stageIndex];
+                for (let diffId of diffsFound) {
+                    const diff = stage.diffs.find(d => d.id === diffId);
+                    if (diff) {
+                        const cx = diff.rx * w;
+                        const cy = diff.ry * h;
+                        const r = diff.radius * Math.min(w, h);
+
+                        ctx.strokeStyle = '#10b981';
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+                        ctx.stroke();
+
+                        ctx.fillStyle = '#10b981';
+                        ctx.font = 'bold 20px Sarabun';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('✅', cx, cy);
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function checkSpotSelection(px, py) {
+            if (!isGameRunning) return;
+
+            const stage = CARTOON_STAGES[currentStageIndex];
+            const layout = getPanelsLayout();
+            const panelB = layout.panelB;
+
+            // Convert point to Panel B relative coordinates
+            if (px >= panelB.x && px <= panelB.x + panelB.w &&
+                py >= panelB.y && py <= panelB.y + panelB.h) {
+
+                const rx = (px - panelB.x) / panelB.w;
+                const ry = (py - panelB.y) / panelB.h;
+
+                for (let diff of stage.diffs) {
+                    if (foundDiffs.includes(diff.id)) continue;
+
+                    const dist = Math.hypot(rx - diff.rx, ry - diff.ry);
+                    if (dist <= diff.radius) {
+                        // Found a Difference!
+                        foundDiffs.push(diff.id);
+                        currentScore += 100;
+
+                        document.getElementById('ui-score').innerText = currentScore;
+                        updateProgressDots();
+
+                        playFoundSound();
+                        createExplosion(px, py);
+                        createFloatingText(px, py, "+100 ✨");
+
+                        // Check stage completion
+                        if (foundDiffs.length >= stage.diffs.length) {
+                            completeStage();
+                        }
+
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function triggerHint() {
+            if (!isGameRunning) return;
+            const stage = CARTOON_STAGES[currentStageIndex];
+            const unfound = stage.diffs.filter(d => !foundDiffs.includes(d.id));
+
+            if (unfound.length > 0) {
+                const hintTarget = unfound[0];
+                const layout = getPanelsLayout();
+                const panelB = layout.panelB;
+
+                const hx = panelB.x + (hintTarget.rx * panelB.w);
+                const hy = panelB.y + (hintTarget.ry * panelB.h);
+
+                createExplosion(hx, hy);
+                createFloatingText(hx, hy - 30, "💡 อยู่ตรงนี้นะ!");
+            }
+        }
+
+        function playFoundSound() {
+            try {
+                if (!audioInitialized) initAudio();
+                if (polySynth) {
+                    const now = Tone.now();
+                    polySynth.triggerAttackRelease("C5", "16n", now);
+                    polySynth.triggerAttackRelease("E5", "16n", now + 0.08);
+                    polySynth.triggerAttackRelease("G5", "16n", now + 0.16);
+                    polySynth.triggerAttackRelease("C6", "8n", now + 0.24);
+                }
+            } catch(e) {}
+        }
+
+        function playWrongSound() {
+            try {
+                if (!audioInitialized) initAudio();
+                if (synth) {
+                    const now = Tone.now();
+                    synth.triggerAttackRelease("G2", "8n", now);
+                }
+            } catch(e) {}
+        }
+
+        function playLevelCompleteSound() {
+            try {
+                if (!audioInitialized) initAudio();
+                if (polySynth) {
+                    const now = Tone.now();
+                    polySynth.triggerAttackRelease("G4", "8n", now);
+                    polySynth.triggerAttackRelease("C5", "8n", now + 0.15);
+                    polySynth.triggerAttackRelease("E5", "8n", now + 0.3);
+                    polySynth.triggerAttackRelease("G5", "4n", now + 0.45);
+                }
+            } catch(e) {}
+        }
+
+        function updateCameraTransform() {
+            const vW = videoElement ? (videoElement.videoWidth || 1280) : 1280;
+            const vH = videoElement ? (videoElement.videoHeight || 720) : 720;
+            const videoAspect = vW / vH;
+            const canvasAspect = canvas.width / canvas.height;
+
+            if (canvasAspect > videoAspect) {
+                cameraTransform.drawW = canvas.width;
+                cameraTransform.drawH = canvas.width / videoAspect;
+                cameraTransform.offsetX = 0;
+                cameraTransform.offsetY = (canvas.height - cameraTransform.drawH) / 2;
+            } else {
+                cameraTransform.drawH = canvas.height;
+                cameraTransform.drawW = canvas.height * videoAspect;
+                cameraTransform.offsetX = (canvas.width - cameraTransform.drawW) / 2;
+                cameraTransform.offsetY = 0;
+            }
+        }
+
+        function getCanvasCoords(landmark) {
+            const { drawW, drawH, offsetX, offsetY } = cameraTransform;
+            return {
+                x: (1 - landmark.x) * drawW + offsetX, // Mirrored horizontally for AR
+                y: landmark.y * drawH + offsetY
+            };
+        }
+
+        function startGame() {
+            currentScore = 0;
+            currentStageIndex = 0;
+            loadStage(currentStageIndex);
+
+            isGameRunning = true;
+            screenStart.classList.add('hidden');
+            screenResult.classList.add('hidden');
+            topBar.classList.remove('opacity-0');
+        }
+
+        function loadStage(index) {
+            currentStageIndex = index;
+            foundDiffs = [];
+            hoverTarget = null;
+            hoverProgress = 0;
+
+            document.getElementById('ui-score').innerText = currentScore;
+            document.getElementById('ui-stage').innerText = `${currentStageIndex + 1} / ${TOTAL_STAGES}`;
+            document.getElementById('ui-diffs').innerText = `0 / ${CARTOON_STAGES[currentStageIndex].diffs.length}`;
+        }
+
+        function completeStage() {
+            playLevelCompleteSound();
+            triggerConfetti();
+
+            if (currentStageIndex + 1 < TOTAL_STAGES) {
+                setTimeout(() => {
+                    loadStage(currentStageIndex + 1);
+                }, 1500);
+            } else {
+                // Game Finished!
+                setTimeout(() => {
+                    endGame();
+                }, 1200);
+            }
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            topBar.classList.add('opacity-0');
+            screenResult.classList.remove('hidden');
+
+            document.getElementById('result-score-text').innerText = `${currentScore} คะแนน`;
+            triggerConfetti();
+        }
+
+        function createExplosion(x, y) {
+            const colors = ['#f59e0b', '#ec4899', '#3b82f6', '#10b981', '#ffffff'];
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 3 + Math.random() * 6;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    radius: 4 + Math.random() * 6,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    alpha: 1,
+                    decay: 0.02 + Math.random() * 0.02
+                });
+            }
+        }
+
+        function createFloatingText(x, y, text) {
+            floatTexts.push({
+                x, y,
+                text,
+                color: '#f59e0b',
+                alpha: 1,
+                vy: -2.5
+            });
+        }
+
+        function triggerConfetti() {
+            const emojis = ['🎉', '⭐', '🌟', '🎈', '🎨', '🔍', '👑'];
+            for (let i = 0; i < 25; i++) {
+                const el = document.createElement('div');
+                el.className = 'confetti-item';
+                el.innerText = emojis[Math.floor(Math.random() * emojis.length)];
+                el.style.left = `${Math.random() * 100}vw`;
+                el.style.bottom = `-50px`;
+                el.style.animationDuration = `${2 + Math.random() * 2.5}s`;
+                document.body.appendChild(el);
+                setTimeout(() => el.remove(), 4000);
+            }
+        }
+
+        function checkSpotSelection(px, py) {
+            if (!isGameRunning) return;
+
+            const stage = CARTOON_STAGES[currentStageIndex];
+            const layout = getPanelsLayout();
+            const panelB = layout.panelB;
+
+            // Convert point to Panel B relative coordinates
+            if (px >= panelB.x && px <= panelB.x + panelB.w &&
+                py >= panelB.y && py <= panelB.y + panelB.h) {
+
+                const rx = (px - panelB.x) / panelB.w;
+                const ry = (py - panelB.y) / panelB.h;
+
+                for (let diff of stage.diffs) {
+                    if (foundDiffs.includes(diff.id)) continue;
+
+                    const dist = Math.hypot(rx - diff.rx, ry - diff.ry);
+                    if (dist <= diff.radius) {
+                        // Found a Difference!
+                        foundDiffs.push(diff.id);
+                        currentScore += 100;
+
+                        document.getElementById('ui-score').innerText = currentScore;
+                        document.getElementById('ui-diffs').innerText = `${foundDiffs.length} / ${stage.diffs.length}`;
+
+                        playFoundSound();
+                        createExplosion(px, py);
+                        createFloatingText(px, py, "+100 ✨");
+
+                        // Check stage completion
+                        if (foundDiffs.length >= stage.diffs.length) {
+                            completeStage();
+                        }
+
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function getPanelsLayout() {
+            const isLandscape = canvas.width > canvas.height;
+            const margin = 16;
+            const topBarHeight = 85;
+
+            if (isLandscape) {
+                // ปรับขนาดกรอบภาพการ์ตูนให้เล็กลงและขยับออกไปฝั่งซ้าย-ขวา เพื่อเปิดพื้นที่ตรงกลางให้เห็นหน้าผู้เล่นชัดเจน
+                const maxW = (canvas.width - margin * 4) / 2;
+                const w = Math.min(maxW, canvas.width * 0.36, 420);
+                const h = Math.min(canvas.height * 0.50, w * 0.72);
+                const y = topBarHeight + 10;
+
+                return {
+                    isLandscape: true,
+                    panelA: { x: margin + 10, y: y, w, h },
+                    panelB: { x: canvas.width - w - margin - 10, y: y, w, h }
+                };
+            } else {
+                // ปรับขนาดกรอบภาพแนวตั้งให้กะทัดรัดขึ้น ไม่ให้บังใบหน้า
+                const w = Math.min(canvas.width - margin * 4, 380);
+                const h = Math.min(canvas.height * 0.28, w * 0.68);
+                const x = (canvas.width - w) / 2;
+
+                return {
+                    isLandscape: false,
+                    panelA: { x: x, y: topBarHeight + 8, w, h },
+                    panelB: { x: x, y: topBarHeight + 16 + h, w, h }
+                };
+            }
+        }
+
+        function drawCartoonScene(ctx, panel, stageIndex, isModifiedPanel) {
+            ctx.save();
+            ctx.translate(panel.x, panel.y);
+
+            // Panel Glass Border & Background
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.strokeStyle = isModifiedPanel ? '#f59e0b' : '#38bdf8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(0, 0, panel.w, panel.h, 24);
+            ctx.fill();
+            ctx.stroke();
+
+            // Clip drawing inside rounded panel
+            ctx.clip();
+
+            const w = panel.w;
+            const h = panel.h;
+            const diffsFound = foundDiffs;
+
+            if (stageIndex === 0) {
+                // STAGE 1: Cute Forest Park
+                const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+                skyGrad.addColorStop(0, '#38bdf8');
+                skyGrad.addColorStop(1, '#bae6fd');
+                ctx.fillStyle = skyGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // Sun
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath();
+                ctx.arc(w * 0.15, h * 0.18, Math.min(w, h) * 0.1, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    // Diff 0: Sun Sunglasses
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillRect(w * 0.10, h * 0.16, w * 0.10, h * 0.04);
+                }
+
+                // Hills & Grass
+                ctx.fillStyle = '#22c55e';
+                ctx.beginPath();
+                ctx.arc(w * 0.3, h * 1.1, w * 0.5, 0, Math.PI * 2);
+                ctx.arc(w * 0.8, h * 1.2, w * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tree
+                ctx.fillStyle = '#78350f';
+                ctx.fillRect(w * 0.78, h * 0.45, w * 0.08, h * 0.45);
+                ctx.fillStyle = '#15803d';
+                ctx.beginPath();
+                ctx.arc(w * 0.82, h * 0.38, Math.min(w, h) * 0.18, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Golden Star Apple on Tree
+                    ctx.fillStyle = '#facc15';
+                    ctx.font = `${Math.min(w, h) * 0.1}px Sarabun`;
+                    ctx.fillText('⭐', w * 0.80, h * 0.35);
+                } else {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.font = `${Math.min(w, h) * 0.1}px Sarabun`;
+                    ctx.fillText('🍎', w * 0.80, h * 0.35);
+                }
+
+                // Bird / Butterfly
+                if (isModifiedPanel && (!diffsFound.includes(2))) {
+                    // Diff 2: Butterfly instead of Bird
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('🦋', w * 0.48, h * 0.22);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('🐦', w * 0.48, h * 0.22);
+                }
+
+                // Flower
+                ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    // Diff 3: Purple Flower
+                    ctx.fillText('🪻', w * 0.20, h * 0.85);
+                } else {
+                    ctx.fillText('🌸', w * 0.20, h * 0.85);
+                }
+
+                // Dog / Animal
+                ctx.font = `${Math.min(w, h) * 0.16}px Sarabun`;
+                ctx.fillText('🐶', w * 0.62, h * 0.80);
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    // Diff 4: Party Hat on Dog
+                    ctx.fillText('🥳', w * 0.62, h * 0.80);
+                }
+
+            } else if (stageIndex === 1) {
+                // STAGE 2: Under The Sea
+                const seaGrad = ctx.createLinearGradient(0, 0, 0, h);
+                seaGrad.addColorStop(0, '#0284c7');
+                seaGrad.addColorStop(1, '#0369a1');
+                ctx.fillStyle = seaGrad;
+                ctx.fillRect(0, 0, w, h);
+
+                // Submarine
+                ctx.fillStyle = '#f59e0b';
+                ctx.beginPath();
+                ctx.ellipse(w * 0.32, h * 0.30, w * 0.2, h * 0.12, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    // Diff 0: Glowing Submarine Window
+                    ctx.fillStyle = '#a855f7';
+                    ctx.beginPath();
+                    ctx.arc(w * 0.28, h * 0.28, w * 0.05, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.beginPath();
+                    ctx.arc(w * 0.28, h * 0.28, w * 0.05, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Octopus
+                ctx.font = `${Math.min(w, h) * 0.18}px Sarabun`;
+                ctx.fillText('🐙', w * 0.70, h * 0.68);
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Crown on Octopus
+                    ctx.fillText('👑', w * 0.73, h * 0.58);
+                }
+
+                // Starfish
+                if (isModifiedPanel && (!diffsFound.includes(2))) {
+                    // Diff 2: Green Starfish
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('🐸', w * 0.16, h * 0.82);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('⭐', w * 0.16, h * 0.82);
+                }
+
+                // Treasure Chest
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    // Diff 3: Open Treasure Chest
+                    ctx.font = `${Math.min(w, h) * 0.15}px Sarabun`;
+                    ctx.fillText('💎', w * 0.48, h * 0.82);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.15}px Sarabun`;
+                    ctx.fillText('🧰', w * 0.48, h * 0.82);
+                }
+
+                // Bubbles
+                ctx.font = `${Math.min(w, h) * 0.1}px Sarabun`;
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    // Diff 4: Single Bubble
+                    ctx.fillText('🫧', w * 0.85, h * 0.22);
+                } else {
+                    ctx.fillText('🫧🫧', w * 0.82, h * 0.22);
+                }
+
+            } else {
+                // STAGE 3: Space Odyssey
+                ctx.fillStyle = '#090d16';
+                ctx.fillRect(0, 0, w, h);
+
+                // Planet
+                ctx.fillStyle = '#ec4899';
+                ctx.beginPath();
+                ctx.arc(w * 0.82, h * 0.25, Math.min(w, h) * 0.12, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isModifiedPanel && (!diffsFound.includes(1))) {
+                    // Diff 1: Planet Ring
+                    ctx.strokeStyle = '#facc15';
+                    ctx.lineWidth = 6;
+                    ctx.beginPath();
+                    ctx.ellipse(w * 0.82, h * 0.25, w * 0.18, h * 0.05, -0.3, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                // Alien
+                ctx.font = `${Math.min(w, h) * 0.18}px Sarabun`;
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    // Diff 0: 3 Eyes Alien
+                    ctx.fillText('👾', w * 0.45, h * 0.50);
+                } else {
+                    ctx.fillText('👽', w * 0.45, h * 0.50);
+                }
+
+                // Rocket Flame
+                ctx.font = `${Math.min(w, h) * 0.16}px Sarabun`;
+                ctx.fillText('🚀', w * 0.18, h * 0.48);
+                if (isModifiedPanel && (!diffsFound.includes(0))) {
+                    ctx.fillText('💥', w * 0.10, h * 0.56);
+                }
+
+                // Astronaut Flag
+                ctx.font = `${Math.min(w, h) * 0.15}px Sarabun`;
+                ctx.fillText('👨‍🚀', w * 0.68, h * 0.85);
+                if (isModifiedPanel && (!diffsFound.includes(3))) {
+                    ctx.fillText('🚩', w * 0.78, h * 0.82);
+                } else {
+                    ctx.fillText('🇹🇭', w * 0.78, h * 0.82);
+                }
+
+                // Shooting Star
+                if (isModifiedPanel && (!diffsFound.includes(4))) {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('☄️', w * 0.35, h * 0.20);
+                } else {
+                    ctx.font = `${Math.min(w, h) * 0.12}px Sarabun`;
+                    ctx.fillText('✨', w * 0.35, h * 0.20);
+                }
+            }
+
+            // Panel Titles
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 16px Mali, Sarabun';
+            ctx.textAlign = 'left';
+            ctx.fillText(isModifiedPanel ? '🔍 ภาพสังเกต (จับผิดภาพที่นี่)' : '🖼️ ภาพต้นฉบับ', 16, 28);
+
+            // Draw Found Difference Highlight Rings on Panel B
+            if (isModifiedPanel) {
+                const stage = CARTOON_STAGES[stageIndex];
+                for (let diffId of diffsFound) {
+                    const diff = stage.diffs.find(d => d.id === diffId);
+                    if (diff) {
+                        const cx = diff.rx * w;
+                        const cy = diff.ry * h;
+                        const r = diff.radius * Math.min(w, h);
+
+                        ctx.strokeStyle = '#10b981';
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+                        ctx.stroke();
+
+                        ctx.fillStyle = '#10b981';
+                        ctx.font = 'bold 20px Sarabun';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('✅', cx, cy);
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function renderLoop(timestamp) {
+            if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                updateCameraTransform();
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Draw Camera Feed
+            if (videoElement.readyState >= 2) {
+                updateCameraTransform();
+                const { drawW, drawH, offsetX, offsetY } = cameraTransform;
+
+                ctx.save();
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+                const mirroredX = canvas.width - (offsetX + drawW);
+                ctx.drawImage(videoElement, mirroredX, offsetY, drawW, drawH);
+                ctx.restore();
+            } else {
+                ctx.fillStyle = '#090d16';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            // Dark semi-transparent AR filter
+            ctx.fillStyle = 'rgba(11, 19, 43, 0.40)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Draw Side-by-Side Cartoon Panels
+            if (isGameRunning) {
+                const layout = getPanelsLayout();
+                drawCartoonScene(ctx, layout.panelA, currentStageIndex, false);
+                drawCartoonScene(ctx, layout.panelB, currentStageIndex, true);
+            }
+
+            // 3. Draw Hand Skeleton & Index Finger Cursor (Landmark 8)
+            if (handLandmarks) {
+                drawHandSkeleton(handLandmarks);
+
+                // Index fingertip position
+                const indexTip = getCanvasCoords(handLandmarks[8]);
+                
+                // Process Hover-to-Click Interaction
+                if (isGameRunning) {
+                    processHoverInteraction(indexTip.x, indexTip.y, timestamp);
+                }
+            }
+
+            // 4. Render Particle Effects & Floating Text
+            updateAndRenderParticles();
+            updateAndRenderFloatTexts();
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        function drawHandSkeleton(landmarks) {
+            ctx.save();
+
+            const connections = [
+                [0,1],[1,2],[2,3],[3,4],
+                [0,5],[5,6],[6,7],[7,8],
+                [5,9],[9,10],[10,11],[11,12],
+                [9,13],[13,14],[14,15],[15,16],
+                [13,17],[17,18],[18,19],[19,20],[0,17]
+            ];
+
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 4;
+            ctx.shadowColor = '#0ea5e9';
+            ctx.shadowBlur = 10;
+
+            connections.forEach(([i, j]) => {
+                const p1 = getCanvasCoords(landmarks[i]);
+                const p2 = getCanvasCoords(landmarks[j]);
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                ctx.stroke();
+            });
+
+            // Draw Fingertip Neon Circles
+            landmarks.forEach((lm, idx) => {
+                const pt = getCanvasCoords(lm);
+                const isIndexTip = idx === 8;
+
+                ctx.fillStyle = isIndexTip ? '#f59e0b' : '#38bdf8';
+                ctx.shadowColor = isIndexTip ? '#f59e0b' : '#0ea5e9';
+                ctx.shadowBlur = isIndexTip ? 20 : 8;
+
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, isIndexTip ? 14 : 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (isIndexTip) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+            });
+
+            ctx.restore();
+        }
+
+        function processHoverInteraction(px, py, timestamp) {
+            const layout = getPanelsLayout();
+            const panelB = layout.panelB;
+            const stage = CARTOON_STAGES[currentStageIndex];
+
+            let activeHoverDiff = null;
+
+            if (px >= panelB.x && px <= panelB.x + panelB.w &&
+                py >= panelB.y && py <= panelB.y + panelB.h) {
+
+                const rx = (px - panelB.x) / panelB.w;
+                const ry = (py - panelB.y) / panelB.h;
+
+                for (let diff of stage.diffs) {
+                    if (foundDiffs.includes(diff.id)) continue;
+
+                    const dist = Math.hypot(rx - diff.rx, ry - diff.ry);
+                    if (dist <= diff.radius) {
+                        activeHoverDiff = diff.id;
+                        break;
+                    }
+                }
+            }
+
+            if (activeHoverDiff !== null) {
+                if (hoverTarget === activeHoverDiff) {
+                    const elapsed = timestamp - hoverStartTime;
+                    hoverProgress = Math.min(1.0, elapsed / HOVER_DURATION);
+
+                    if (hoverProgress >= 1.0) {
+                        checkSpotSelection(px, py);
+                        hoverTarget = null;
+                        hoverProgress = 0;
+                    }
+                } else {
+                    hoverTarget = activeHoverDiff;
+                    hoverStartTime = timestamp;
+                    hoverProgress = 0;
+                }
+            } else {
+                hoverTarget = null;
+                hoverProgress = 0;
+            }
+
+            // Render Hover Loading Progress Ring around Index Fingertip
+            ctx.save();
+            ctx.translate(px, py);
+
+            ctx.font = '28px Sarabun';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🎯', 0, 0);
+
+            if (hoverProgress > 0) {
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 6;
+                ctx.shadowColor = '#f59e0b';
+                ctx.shadowBlur = 12;
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hoverProgress);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        function updateAndRenderParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.alpha -= p.decay;
+
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function updateAndRenderFloatTexts() {
+            for (let i = floatTexts.length - 1; i >= 0; i--) {
+                const ft = floatTexts[i];
+                ft.y += ft.vy;
+                ft.alpha -= 0.02;
+
+                if (ft.alpha <= 0) {
+                    floatTexts.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = ft.alpha;
+                ctx.fillStyle = ft.color;
+                ctx.font = 'bold 30px Mali, Sarabun';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = '#000000';
+                ctx.shadowBlur = 8;
+                ctx.fillText(ft.text, ft.x, ft.y);
+                ctx.restore();
+            }
+        }
+
+        function onResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handLandmarks = results.multiHandLandmarks[0];
+            } else {
+                handLandmarks = null;
+            }
+        }
+
+        function attachPointerFallbackListeners() {
+            window.addEventListener('pointerdown', (e) => {
+                initAudio();
+                if (!isGameRunning) return;
+                checkSpotSelection(e.clientX, e.clientY);
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            /* Initialize DOM Element References */
+            canvas = document.getElementById('ar-canvas');
+            ctx = canvas.getContext('2d');
+            videoElement = document.getElementById('webcam');
+            screenLoading = document.getElementById('screen-loading');
+            screenStart = document.getElementById('screen-start');
+            screenResult = document.getElementById('screen-result');
+            topBar = document.getElementById('top-bar');
+
+            attachPointerFallbackListeners();
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            window.addEventListener('resize', () => {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                updateCameraTransform();
+            });
+
+            requestAnimationFrame(renderLoop);
+
+            document.getElementById('btn-start').addEventListener('click', () => {
+                initAudio();
+                startGame();
+            });
+
+            document.getElementById('btn-restart').addEventListener('click', () => {
+                initAudio();
+                startGame();
+            });
+
+            document.getElementById('btn-hint').addEventListener('click', () => {
+                initAudio();
+                triggerHint();
+            });
+
+            // Initialize MediaPipe Hands AI Model
+            const hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+
+            hands.onResults(onResults);
+
+            // Initialize Camera Feed
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    await hands.send({ image: videoElement });
+                },
+                width: 1280,
+                height: 720
+            });
+
+            camera.start()
+                .then(() => {
+                    updateCameraTransform();
+                    screenLoading.classList.add('hidden');
+                    screenStart.classList.remove('hidden');
+                })
+                .catch((err) => {
+                    console.error("Camera initialization error:", err);
+                    document.getElementById('loading-status').innerText = "ไม่สามารถเปิดกล้องได้ คุณยังคงเล่นเกมโดยใช้การแตะ/คลิกเมาส์จับผิดภาพได้!";
+                    document.getElementById('loading-status').classList.add('text-red-400');
+                    setTimeout(() => {
+                        screenLoading.classList.add('hidden');
+                        screenStart.classList.remove('hidden');
+                    }, 2500);
+                });
+        });
+    </script>
+</body>
+</html>
